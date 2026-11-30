@@ -104,7 +104,7 @@ cd Takeover-Notes
 npm install
 npm install-scripts approve electron   # npm 預設擋 postinstall，第一次要做
 npm rebuild electron
-npm start                              # 從原始碼執行（或雙擊 start.vbs，要先改裡面的路徑）
+npm start                              # 從原始碼執行（或雙擊 start.vbs）
 npm run dist                           # 打包成 dist/TakeoverNotes-<版號>-win-x64/ 和同名 .zip
 ```
 
