@@ -38,7 +38,7 @@ function buildOutput(action, p, launched) {
   let context, systemMessage;
   if (action === 'run' && launched) {
     context = [...notes, '',
-      '使用者在接管筆記 App 按了「立刻執行」，App 開啟 Claude Code 時自動送出第一則訊息「開始執行接管筆記上的下一步」。收到後請直接開始執行上面的「下一步」，不用再確認。',
+      '使用者在接管筆記 App 按了「立刻執行」，App 開啟 Claude Code 時自動送出第一則訊息「開始執行接管筆記上的下一步 [專案名稱]」。收到後請直接開始執行上面的「下一步」，不用再確認。',
       howToUpdate].join('\n');
     systemMessage = `📝 接管筆記：自動開始執行「${p.next.trim()}」`;
   } else if (action === 'run') {

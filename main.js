@@ -347,8 +347,11 @@ const launches = []; // 測試用：記下要開的資料夾，不真的開
 const preAnswered = new Map(); // projectId -> { action: 'run' | 'later', at }
 const PRE_ANSWER_MS = 2 * 60 * 1000;
 // 「立刻執行」時當作 Claude Code 的第一則訊息自動送出（真正的下一步內容由 hook 的 additionalContext 帶給 Claude）。
-// 會經過 cmd 的命令列，所以只能用固定文字，不能放使用者打的內容（引號、%、換行都會壞）。
-const START_PROMPT = '開始執行接管筆記上的下一步';
+// 會經過 cmd 的命令列，所以不能直接放使用者打的內容（引號、%、換行都會壞），專案名稱要先經過 cmdName()。
+// 專案名稱要經過 cmd，所以拿掉 cmd 的特殊字元，也限制長度。
+const cmdName = (p) => String(p.name || '').replace(/["^&|<>%!\r\n\[\]]/g, '').trim().replace(/^-+/, '').slice(0, 40);
+// 後面加專案名稱，Claude 一看就知道是哪個專案。
+const startPrompt = (p) => '開始執行接管筆記上的下一步' + (cmdName(p) ? ` [${cmdName(p)}]` : '');
 
 // 用 cmd 的 start 開一個新的主控台視窗，在專案資料夾執行 claude（--continue = 接續上次的對話）
 async function launchClaude(p, cont) {
@@ -360,9 +363,12 @@ async function launchClaude(p, cont) {
   changed();
   const run = action === 'run';
   if (action !== 'none') preAnswered.set(opened.id, { action: run ? 'run' : 'later', at: Date.now() });
-  if (process.env.PROJECT_NOTES_TEST) { launches.push({ path: dir, cont: !!cont, prompt: run ? START_PROMPT : '' }); return { ok: true, action }; }
-  const title = ('Claude Code - ' + p.name).replace(/["^&|<>%]/g, '');
-  const cmd = `/d /c start "${title}" /D "${dir}" "${claudeExe()}"${cont ? ' --continue' : ''}${run ? ` "${START_PROMPT}"` : ''}`;
+  // --name：Claude Code 的 session 名稱，會顯示在視窗標題（不然標題只有「Claude Code」或它自己依第一則訊息取的名字，
+  // 開好幾個專案時分不出來），也會出現在輸入框和 /resume 清單。不管立刻執行或稍後都帶。
+  const name = cmdName(p);
+  if (process.env.PROJECT_NOTES_TEST) { launches.push({ path: dir, cont: !!cont, prompt: run ? startPrompt(p) : '', name }); return { ok: true, action }; }
+  const title = 'Claude Code - ' + name;
+  const cmd = `/d /c start "${title}" /D "${dir}" "${claudeExe()}"${cont ? ' --continue' : ''}${name ? ` --name "${name}"` : ''}${run ? ` "${startPrompt(p)}"` : ''}`;
   spawn('cmd.exe', [cmd], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true }).unref();
   win.hide();
   return { ok: true };
