@@ -188,4 +188,48 @@ t('閒置提醒：從 Claude 的回覆找出建議下一步', () => {
   assert.strictEqual(s.suggestNext(''), '');
 });
 
+t('Claude 更新下一步：使用者打的保留在前面，Claude 的接在後面、只換掉自己上次加的', () => {
+  const d = s.normalize({});
+  const p = s.touch(d, H1 + '/App', { home: H1 });
+  s.update(d, p.id, { next: '使用者：改圖示' });                  // 使用者在畫面打的
+  s.claudeNext(p, { next: '1. 寫測試' });
+  assert.strictEqual(p.next, '使用者：改圖示\n1. 寫測試');
+  s.claudeNext(p, { next: '1. 打包' });                            // Claude 再更新：只換掉自己的
+  assert.strictEqual(p.next, '使用者：改圖示\n1. 打包');
+  s.claudeNext(p, { next: '使用者：改圖示\n1. 發布' });            // Claude 照抄了使用者那段：不重複
+  assert.strictEqual(p.next, '使用者：改圖示\n1. 發布');
+  s.update(d, p.id, { next: p.next + '\n使用者：再加一項' });       // 使用者在後面又打一項
+  s.claudeNext(p, { next: '1. 推上 GitHub' });
+  assert.strictEqual(p.next, '使用者：改圖示\n使用者：再加一項\n1. 推上 GitHub');
+  s.claudeNext(p, { done: true, next: '沒有待辦' });                // --done 只完成 Claude 的那段
+  assert.strictEqual(p.history[0].text, '1. 推上 GitHub');
+  assert.strictEqual(p.next, '使用者：改圖示\n使用者：再加一項\n沒有待辦');
+});
+
+t('使用者改過 Claude 那段、或舊資料沒有 nextAi：整個當成使用者的，不覆蓋', () => {
+  const d = s.normalize({});
+  const p = s.touch(d, H1 + '/App', { home: H1 });
+  s.claudeNext(p, { next: '1. 寫測試' });
+  s.update(d, p.id, { next: '1. 寫測試（只測 store）' });
+  s.claudeNext(p, { next: '2. 打包' });
+  assert.strictEqual(p.next, '1. 寫測試（只測 store）\n2. 打包');
+  const old = s.normalizeProject({ id: 'x', path: H1 + '/Old', next: '舊的下一步' });
+  assert.strictEqual(old.nextAi, '');
+  s.claudeNext(old, { next: '新建議' });
+  assert.strictEqual(old.next, '舊的下一步\n新建議');
+});
+
+t('整個下一步都是使用者打的：Claude 做完 --done 才整個完成；畫面按完成會清掉 nextAi', () => {
+  const d = s.normalize({});
+  const p = s.touch(d, H1 + '/App', { home: H1 });
+  s.update(d, p.id, { next: '加深色模式' });
+  s.claudeNext(p, { done: true, next: '測深色模式截圖' });
+  assert.strictEqual(p.history[0].text, '加深色模式');
+  assert.strictEqual(p.next, '測深色模式截圖');
+  assert.strictEqual(p.nextAi, '測深色模式截圖');
+  s.completeNext(p);
+  assert.strictEqual(p.nextAi, '');
+  assert.strictEqual(s.claudeNext(p, {}), false, '只改進度時不動下一步');
+});
+
 console.log(`\n${pass} 個測試全部通過`);

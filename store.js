@@ -9,6 +9,7 @@
 //                              // GitHub 改名後新舊名稱都會在這裡，用哪一個 clone 都認得
 //   remote: '',                // remotes[0]，給還不認得 remotes 的舊版 App 用
 //   progress, next, remind, history: [{ at, text }],
+//   nextAi: '',                // next 裡由 Claude（cli 的 --next）加的那一段；其餘是使用者自己打的，Claude 不能覆蓋
 //   createdAt, updatedAt, lastOpenedAt   // ISO 字串；updatedAt 只在內容改變時更新，合併時用
 // }
 // deleted：刪除紀錄（墓碑），兩台電腦合併時才不會把刪掉的專案又加回來。
@@ -63,6 +64,7 @@ function normalizeProject(p) {
     remote: remotes[0] || '',
     progress: String(p.progress || ''),
     next: String(p.next || ''),
+    nextAi: String(p.nextAi || ''),
     remind: p.remind !== false,
     history: Array.isArray(p.history)
       ? p.history.filter((h) => h && h.text).map((h) => ({ at: String(h.at || now), text: String(h.text) }))
@@ -121,7 +123,9 @@ function combine(p, q) {
     out.name = first.name;
     out.remind = first.remind;
     out.progress = newer.progress || older.progress;
-    out.next = newer.next || older.next;
+    const src = newer.next ? newer : older;
+    out.next = src.next;
+    out.nextAi = src.nextAi;
   }
   return out;
 }
@@ -245,8 +249,54 @@ function completeNext(p) {
   if (!text) return false;
   p.history.unshift({ at: nowIso(), text });
   p.next = '';
+  p.nextAi = '';
   p.updatedAt = nowIso();
   return true;
+}
+
+// 把「下一步」分成使用者打的和 Claude 加的。nextAi 必須原封不動還在 next 裡才算 Claude 的；
+// 使用者改過那一段（或舊資料沒有 nextAi）就全部當成使用者打的，寧可多保護。
+function splitNext(p) {
+  const next = String(p.next || '').trim(), ai = String(p.nextAi || '').trim();
+  const rest = ai ? cutLines(next, ai) : null;
+  return rest === null ? { user: next, ai: '' } : { user: rest, ai };
+}
+
+// text 裡有一段連續的整行跟 block 一樣（每行去掉前後空白比）→ 回傳拿掉那段後的文字；沒有回傳 null
+function cutLines(text, block) {
+  const lines = text.split(/\r?\n/), want = block.split(/\r?\n/).map((l) => l.trim());
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    if (want.every((w, k) => lines[i + k].trim() === w)) {
+      return [...lines.slice(0, i), ...lines.slice(i + want.length)].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+  }
+  return null;
+}
+
+// Claude（cli）更新下一步：使用者打的內容一律保留在前面，Claude 的建議接在後面、只取代 Claude 自己上次加的。
+//   done：有 Claude 加的就只把那段記進完成紀錄；整個下一步都是使用者打的（Claude 照著做完了）才整個完成。
+//   next：Claude 的新建議；如果裡面照抄了使用者那段，抄的部分拿掉，免得重複。
+function claudeNext(p, { next, done } = {}) {
+  if (!done && typeof next !== 'string') return false;
+  let { user, ai } = splitNext(p);
+  let changed = false;
+  if (done) {
+    const text = ai || user;
+    if (text) { p.history.unshift({ at: nowIso(), text }); changed = true; }
+    if (ai) ai = ''; else user = '';
+  }
+  if (typeof next === 'string') {
+    let mine = next.trim();
+    const rest = user ? cutLines(mine, user) : null;
+    if (rest !== null) mine = rest;
+    ai = mine;
+  }
+  const newNext = [user, ai].filter(Boolean).join('\n');
+  if (newNext !== p.next || ai !== p.nextAi) changed = true;
+  p.next = newNext;
+  p.nextAi = ai;
+  if (changed) p.updatedAt = nowIso();
+  return changed;
 }
 
 function remove(data, id) {
@@ -319,4 +369,4 @@ function suggestNext(text) {
   return out.join('\n').trim().slice(0, 2000);
 }
 
-module.exports = { normPath, homeRel, normRemote, normalize, normalizeProject, findByPath, touch, addPath, fillRemotes, relocate, update, completeNext, remove, merge, canon, suggestNext };
+module.exports = { normPath, homeRel, normRemote, normalize, normalizeProject, findByPath, touch, addPath, fillRemotes, relocate, update, completeNext, splitNext, claudeNext, remove, merge, canon, suggestNext };

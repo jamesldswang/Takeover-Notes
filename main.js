@@ -509,9 +509,10 @@ function startServer() {
       if (req.url === '/update') {
         if (!body.cwd) return reply(400, { error: 'cwd 必填' });
         const p = touch(body.cwd, { open: false });
-        if (body.done) store.completeNext(p);
+        // 下一步：使用者打的保留，Claude 的接在後面（store.claudeNext）
+        store.claudeNext(p, { next: typeof body.next === 'string' ? body.next : undefined, done: !!body.done });
         const patch = {};
-        for (const k of ['progress', 'next', 'name']) if (typeof body[k] === 'string') patch[k] = body[k];
+        for (const k of ['progress', 'name']) if (typeof body[k] === 'string') patch[k] = body[k];
         store.update(data, p.id, patch);
         changed();
         return reply(200, { project: p });
